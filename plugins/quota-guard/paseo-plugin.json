@@ -1,0 +1,9 @@
+{
+  "id": "quota-guard",
+  "name": "Quota Guard",
+  "description": "Guardrails against burning Antigravity and Claude quotas: surfaces context, turn, and quota warnings above the composer only when thresholds are crossed.",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.21.1"
+  }
+}
