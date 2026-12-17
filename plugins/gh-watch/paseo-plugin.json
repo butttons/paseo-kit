@@ -1,0 +1,8 @@
+{
+  "id": "gh-watch",
+  "name": "GitHub Watch",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.21.5"
+  }
+}

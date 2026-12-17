@@ -10,7 +10,13 @@ import {
   formatTokens,
   providerQuotaLabel,
 } from "../shared/format";
-import { DEFAULT_THRESHOLDS, quotaGuardSettings } from "../shared/settings";
+import {
+  DEFAULT_PROVIDER_QUOTAS,
+  DEFAULT_THRESHOLDS,
+  quotaGuardSettings,
+  type ProviderQuotaRule,
+  type QuotaGuardSettings,
+} from "../shared/settings";
 import {
   quotaStatusRpc,
   type QuotaProviderReport,
@@ -145,10 +151,6 @@ function mapProviders(input: readonly ProviderUsageLike[]): QuotaProviderReport[
   for (const provider of input) {
     const providerId = provider.providerId ?? "";
     const displayName = provider.displayName ?? providerId;
-    const haystack = `${providerId} ${displayName}`.toLowerCase();
-    if (!haystack.includes("claude") && !haystack.includes("antigravity")) {
-      continue;
-    }
     const status =
       provider.status === "available"
         ? "available"
@@ -165,6 +167,21 @@ function mapProviders(input: readonly ProviderUsageLike[]): QuotaProviderReport[
     });
   }
   return providers;
+}
+
+function matchProviderRule(
+  provider: QuotaProviderReport,
+  rules: readonly ProviderQuotaRule[],
+): ProviderQuotaRule | null {
+  const haystack = `${provider.providerId} ${provider.displayName}`.toLowerCase();
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    const needle = rule.match.trim().toLowerCase();
+    if (needle && haystack.includes(needle)) {
+      return rule;
+    }
+  }
+  return null;
 }
 
 export function createQuotaStatusHandler(
@@ -193,14 +210,17 @@ export function createQuotaStatusHandler(
     return peak;
   }
 
-  async function readThresholds(): Promise<QuotaThresholds> {
+  async function readSettings(): Promise<QuotaGuardSettings> {
     try {
       const state = await settings.read();
       if (state.status === "ready") return state.values;
     } catch {
       // Fall through to defaults so a settings read failure cannot hide a quota warning.
     }
-    return { ...DEFAULT_THRESHOLDS };
+    return {
+      ...DEFAULT_THRESHOLDS,
+      providerQuotas: DEFAULT_PROVIDER_QUOTAS.map((r) => ({ ...r })),
+    };
   }
 
   async function readDismissals(): Promise<QuotaGuardDismissals> {
@@ -240,11 +260,17 @@ export function createQuotaStatusHandler(
   ): Promise<QuotaStatusResult> {
     const now = Date.now();
     const { agentId } = input;
-    const [thresholds, quota, dismissalState] = await Promise.all([
-      readThresholds(),
+    const [cfg, quota, dismissalState] = await Promise.all([
+      readSettings(),
       loadUsage(context.paseo),
       readDismissals(),
     ]);
+    const thresholds: QuotaThresholds = {
+      contextWarnTokens: cfg.contextWarnTokens,
+      contextCriticalTokens: cfg.contextCriticalTokens,
+      turnsWarn: cfg.turnsWarn,
+      quotaWarnPct: cfg.quotaWarnPct,
+    };
 
     const handle = context.paseo.agents.ref(agentId);
     let agent: AgentLike | null = null;
@@ -294,24 +320,30 @@ export function createQuotaStatusHandler(
       sessionId || timelineEpoch ? `${sessionId ?? ""}:${timelineEpoch ?? ""}` : null;
 
     const filteredQuota: QuotaProviderReport[] = [];
-    for (const provider of quota) {
-      const hadWindows = provider.windows.length > 0;
-      const windows = provider.windows.filter((window) => {
-        const dismissal = dismissalState.quotaWindows[
-          quotaDismissalKey(provider.providerId, window.id)
-        ];
-        if (!dismissal) return true;
-        if (!resetsAtMatches(dismissal.resetsAt ?? null, window.resetsAt)) {
-          return true;
-        }
-        if (dismissal.resetsAt !== null) return false;
-        return !(
-          window.usedPct !== null &&
-          window.usedPct >= thresholds.quotaWarnPct
-        );
-      });
-      if (hadWindows && windows.length === 0) continue;
-      filteredQuota.push({ ...provider, windows });
+    const matchedRules = new Map<string, ProviderQuotaRule>();
+    if (cfg.quotaEnabled) {
+      for (const provider of quota) {
+        const rule = matchProviderRule(provider, cfg.providerQuotas);
+        if (!rule) continue;
+        matchedRules.set(provider.providerId, rule);
+        const hadWindows = provider.windows.length > 0;
+        const windows = provider.windows.filter((window) => {
+          const dismissal = dismissalState.quotaWindows[
+            quotaDismissalKey(provider.providerId, window.id)
+          ];
+          if (!dismissal) return true;
+          if (!resetsAtMatches(dismissal.resetsAt ?? null, window.resetsAt)) {
+            return true;
+          }
+          if (dismissal.resetsAt !== null) return false;
+          return !(
+            window.usedPct !== null &&
+            window.usedPct >= rule.warnPct
+          );
+        });
+        if (hadWindows && windows.length === 0) continue;
+        filteredQuota.push({ ...provider, windows });
+      }
     }
 
     let status: QuotaStatusResult["status"] = "ok";
@@ -327,7 +359,7 @@ export function createQuotaStatusHandler(
       ? (agentDismissal.sessionKey ?? null) === sessionKey
       : false;
     const contextTier =
-      contextTokens === null
+      !cfg.contextEnabled || contextTokens === null
         ? null
         : contextTokens >= thresholds.contextCriticalTokens
           ? "critical"
@@ -355,7 +387,7 @@ export function createQuotaStatusHandler(
       }
     }
 
-    const turnsWarning = turns !== null && turns >= thresholds.turnsWarn;
+    const turnsWarning = cfg.turnsEnabled && turns !== null && turns >= thresholds.turnsWarn;
     const turnsDismissed = Boolean(
       turnsWarning && sameSession && agentDismissal?.turns === true,
     );
@@ -363,24 +395,29 @@ export function createQuotaStatusHandler(
       raise("warn", `${turns} turns ≥ ${thresholds.turnsWarn} warning threshold`);
     }
 
-    for (const provider of filteredQuota) {
-      for (const window of provider.windows) {
-        if (window.usedPct === null) continue;
-        const providerLabel = providerQuotaLabel(
-          provider.providerId,
-          provider.displayName,
-        );
-        const windowLabel = window.label || window.shortLabel || window.id;
-        if (window.usedPct >= 100) {
-          raise(
-            "critical",
-            `${providerLabel} ${windowLabel} at ${formatPct(window.usedPct)}% (limit reached)`,
+    if (cfg.quotaEnabled) {
+      for (const provider of filteredQuota) {
+        const rule = matchedRules.get(provider.providerId);
+        const warnPct = rule?.warnPct ?? cfg.quotaWarnPct;
+        const criticalPct = rule?.criticalPct ?? cfg.quotaCriticalPct;
+        for (const window of provider.windows) {
+          if (window.usedPct === null) continue;
+          const providerLabel = providerQuotaLabel(
+            provider.providerId,
+            provider.displayName,
           );
-        } else if (window.usedPct >= thresholds.quotaWarnPct) {
-          raise(
-            "warn",
-            `${providerLabel} ${windowLabel} at ${formatPct(window.usedPct)}% (warn ≥ ${formatPct(thresholds.quotaWarnPct)}%)`,
-          );
+          const windowLabel = window.label || window.shortLabel || window.id;
+          if (window.usedPct >= criticalPct) {
+            raise(
+              "critical",
+              `${providerLabel} ${windowLabel} at ${formatPct(window.usedPct)}% (critical ≥ ${formatPct(criticalPct)}%)`,
+            );
+          } else if (window.usedPct >= warnPct) {
+            raise(
+              "warn",
+              `${providerLabel} ${windowLabel} at ${formatPct(window.usedPct)}% (warn ≥ ${formatPct(warnPct)}%)`,
+            );
+          }
         }
       }
     }

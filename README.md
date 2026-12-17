@@ -1,15 +1,45 @@
-# Paseo Kit
+# paseo-kit
 
-Personal monorepo for custom Paseo plugins.
+Custom [Paseo](https://paseo.sh) plugins.
+
+## Install
+
+Clone the repo and add any plugin you want to your local Paseo daemon:
+
+```bash
+git clone <repo-url>
+cd paseo-kit
+cd plugins/<plugin> && npm install
+paseo plugin add "$(pwd)"
+```
+
+Or install directly from Git using Paseo's subpath syntax:
+
+```bash
+paseo plugin add git:<repo-url>:plugins/<plugin>
+```
+
+After editing a local plugin, reload it in Paseo:
+
+```bash
+paseo plugin reload <plugin-id>
+```
 
 ## Plugins
 
-| Plugin | Path |
-| --- | --- |
-| `usage` | `plugins/usage` |
-| `devservers` | `plugins/devservers` |
-| `agenttree` | `plugins/agenttree` |
-| `quota-guard` | `plugins/quota-guard` |
-| `paseo-agy-steps` | `plugins/paseo-agy-steps` |
+### Async & Watching
 
-All plugins are registered in `~/.paseo/config.json` pointing to their paths under `plugins/`.
+| Plugin       | Path                | Description                                                                                                                                      |
+| ------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **gh-watch** | `plugins/gh-watch`  | Watch GitHub PR checks via `gh event listen` (with polling fallback) or Actions workflow runs. Shows a live composer pill and wakes the agent on completion. |
+| **bg-watch** | `plugins/bg-watch`  | Run long-running shell commands (builds, deploys, test suites) in the background via `bg_run`. Shows live elapsed time + log tail in a composer pill and wakes the agent on exit. |
+
+### Workspace & UI
+
+| Plugin              | Path                      | Description                                               |
+| ------------------- | ------------------------- | --------------------------------------------------------- |
+| **usage**           | `plugins/usage`           | Usage tracking and reporting plugin.                      |
+| **devservers**      | `plugins/devservers`      | Manage and monitor workspace dev servers.                 |
+| **agenttree**       | `plugins/agenttree`       | Visualize agent and subagent trees.                       |
+| **quota-guard**     | `plugins/quota-guard`     | Guardrails and alerts for model/provider quota usage.     |
+| **paseo-agy-steps** | `plugins/paseo-agy-steps` | Display structured step progress for Antigravity agents.  |

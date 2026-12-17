@@ -5,119 +5,142 @@ import {
   SettingsCard,
   SettingsInput,
   SettingsSection,
+  SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 import {
   DEFAULT_THRESHOLDS,
   quotaGuardSettings,
+  type ProviderQuotaRule,
   type QuotaGuardSettings,
 } from "../shared/settings";
 
-type FieldKey = keyof QuotaGuardSettings;
-type Draft = Record<FieldKey, string>;
+interface ProviderDraft {
+  uid: number;
+  match: string;
+  enabled: boolean;
+  warnPct: string;
+  criticalPct: string;
+}
 
-const FIELDS: ReadonlyArray<{
-  key: FieldKey;
-  label: string;
-  hint: string;
-  placeholder: string;
-  integer: boolean;
-}> = [
-  {
-    key: "contextWarnTokens",
-    label: "Context warning (tokens)",
-    hint: "Show an amber context pill at or above this size.",
-    placeholder: String(DEFAULT_THRESHOLDS.contextWarnTokens),
-    integer: true,
-  },
-  {
-    key: "contextCriticalTokens",
-    label: "Context critical (tokens)",
-    hint: "Show a red pill with Compact now at or above this size.",
-    placeholder: String(DEFAULT_THRESHOLDS.contextCriticalTokens),
-    integer: true,
-  },
-  {
-    key: "turnsWarn",
-    label: "Turns warning",
-    hint: "Warn after this many user turns in the conversation.",
-    placeholder: String(DEFAULT_THRESHOLDS.turnsWarn),
-    integer: true,
-  },
-  {
-    key: "quotaWarnPct",
-    label: "Quota warning (%)",
-    hint: "Warn when a Claude or Antigravity quota window reaches this percent.",
-    placeholder: String(DEFAULT_THRESHOLDS.quotaWarnPct),
-    integer: false,
-  },
-];
+interface Draft {
+  contextEnabled: boolean;
+  contextWarnTokens: string;
+  contextCriticalTokens: string;
+  turnsEnabled: boolean;
+  turnsWarn: string;
+  quotaEnabled: boolean;
+  providerQuotas: ProviderDraft[];
+}
+
+let nextProviderUid = 1;
 
 function toDraft(values: QuotaGuardSettings): Draft {
   return {
+    contextEnabled: values.contextEnabled,
     contextWarnTokens: String(values.contextWarnTokens),
     contextCriticalTokens: String(values.contextCriticalTokens),
+    turnsEnabled: values.turnsEnabled,
     turnsWarn: String(values.turnsWarn),
-    quotaWarnPct: String(values.quotaWarnPct),
+    quotaEnabled: values.quotaEnabled,
+    providerQuotas: values.providerQuotas.map((r) => ({
+      uid: nextProviderUid++,
+      match: r.match,
+      enabled: r.enabled,
+      warnPct: String(r.warnPct),
+      criticalPct: String(r.criticalPct),
+    })),
   };
 }
 
 function parseDraft(draft: Draft): {
   values: QuotaGuardSettings | null;
-  errors: Partial<Record<FieldKey, string>>;
+  errors: Record<string, string>;
 } {
-  const errors: Partial<Record<FieldKey, string>> = {};
-  const parsed: Partial<Record<FieldKey, number>> = {};
+  const errors: Record<string, string> = {};
 
-  for (const field of FIELDS) {
-    const raw = draft[field.key].trim();
-    const value = Number(raw);
-    if (!raw || !Number.isFinite(value)) {
-      errors[field.key] = "Enter a number.";
-      continue;
+  const parseIntField = (raw: string, key: string): number | undefined => {
+    const trimmed = raw.trim();
+    const num = Number(trimmed);
+    if (!trimmed || !Number.isFinite(num)) {
+      errors[key] = "Enter a number.";
+      return undefined;
     }
-    if (field.integer && !Number.isInteger(value)) {
-      errors[field.key] = "Enter a whole number.";
-      continue;
+    if (!Number.isInteger(num) || num < 1) {
+      errors[key] = "Enter a whole number above 0.";
+      return undefined;
     }
-    if (field.key === "quotaWarnPct") {
-      if (value < 0 || value > 100) {
-        errors[field.key] = "Use a value from 0 to 100.";
-        continue;
-      }
-    } else if (value < 1) {
-      errors[field.key] = "Use a value above 0.";
-      continue;
+    return num;
+  };
+
+  const parsePctField = (raw: string, key: string): number | undefined => {
+    const trimmed = raw.trim();
+    const num = Number(trimmed);
+    if (!trimmed || !Number.isFinite(num) || num < 0 || num > 100) {
+      errors[key] = "Use a value from 0 to 100.";
+      return undefined;
     }
-    parsed[field.key] = value;
-  }
+    return num;
+  };
+
+  const contextWarnTokens = parseIntField(draft.contextWarnTokens, "contextWarnTokens");
+  const contextCriticalTokens = parseIntField(
+    draft.contextCriticalTokens,
+    "contextCriticalTokens",
+  );
+  const turnsWarn = parseIntField(draft.turnsWarn, "turnsWarn");
 
   if (
-    parsed.contextWarnTokens !== undefined &&
-    parsed.contextCriticalTokens !== undefined &&
-    parsed.contextCriticalTokens <= parsed.contextWarnTokens
+    contextWarnTokens !== undefined &&
+    contextCriticalTokens !== undefined &&
+    contextCriticalTokens <= contextWarnTokens
   ) {
     errors.contextCriticalTokens = "Must be greater than the warning threshold.";
   }
 
+  const providerQuotas: ProviderQuotaRule[] = [];
+  draft.providerQuotas.forEach((p, idx) => {
+    const match = p.match.trim();
+    if (!match) {
+      errors[`provider.${idx}.match`] = "Enter a provider name or ID.";
+    }
+    const warnPct = parsePctField(p.warnPct, `provider.${idx}.warnPct`);
+    const criticalPct = parsePctField(p.criticalPct, `provider.${idx}.criticalPct`);
+    if (warnPct !== undefined && criticalPct !== undefined && criticalPct < warnPct) {
+      errors[`provider.${idx}.criticalPct`] = "Must be ≥ warn %.";
+    }
+    if (match && warnPct !== undefined && criticalPct !== undefined) {
+      providerQuotas.push({
+        match,
+        enabled: p.enabled,
+        warnPct,
+        criticalPct,
+      });
+    }
+  });
+
   if (
     Object.keys(errors).length > 0 ||
-    parsed.contextWarnTokens === undefined ||
-    parsed.contextCriticalTokens === undefined ||
-    parsed.turnsWarn === undefined ||
-    parsed.quotaWarnPct === undefined
+    contextWarnTokens === undefined ||
+    contextCriticalTokens === undefined ||
+    turnsWarn === undefined
   ) {
     return { values: null, errors };
   }
 
   return {
     values: {
-      contextWarnTokens: parsed.contextWarnTokens,
-      contextCriticalTokens: parsed.contextCriticalTokens,
-      turnsWarn: parsed.turnsWarn,
-      quotaWarnPct: parsed.quotaWarnPct,
+      contextEnabled: draft.contextEnabled,
+      contextWarnTokens,
+      contextCriticalTokens,
+      turnsEnabled: draft.turnsEnabled,
+      turnsWarn,
+      quotaEnabled: draft.quotaEnabled,
+      quotaWarnPct: providerQuotas[0]?.warnPct ?? DEFAULT_THRESHOLDS.quotaWarnPct,
+      quotaCriticalPct: providerQuotas[0]?.criticalPct ?? DEFAULT_THRESHOLDS.quotaCriticalPct,
+      providerQuotas,
     },
     errors,
   };
@@ -132,165 +155,255 @@ export function QuotaGuardSettingsScreen({ theme }: PluginSurfaceProps) {
   const [formEpoch, setFormEpoch] = useState(0);
 
   const ready = settings.status === "ready" ? settings : null;
-  const readyWarn = ready?.values.contextWarnTokens;
-  const readyCritical = ready?.values.contextCriticalTokens;
-  const readyTurns = ready?.values.turnsWarn;
-  const readyQuota = ready?.values.quotaWarnPct;
-  const readyRevision = ready?.revision ?? null;
 
   useEffect(() => {
-    if (
-      readyWarn === undefined ||
-      readyCritical === undefined ||
-      readyTurns === undefined ||
-      readyQuota === undefined ||
-      dirty
-    ) {
-      return;
-    }
-    setDraft({
-      contextWarnTokens: String(readyWarn),
-      contextCriticalTokens: String(readyCritical),
-      turnsWarn: String(readyTurns),
-      quotaWarnPct: String(readyQuota),
-    });
-    setBaseRevision(readyRevision);
-  }, [readyWarn, readyCritical, readyTurns, readyQuota, readyRevision, dirty]);
+    if (!ready || dirty) return;
+    setDraft(toDraft(ready.values));
+    setBaseRevision(ready.revision);
+    setFormEpoch((e) => e + 1);
+  }, [ready?.revision, dirty]);
 
-  const fallbackDraft = ready ? toDraft(ready.values) : null;
-  const effectiveDraft = draft ?? fallbackDraft;
-  const effectiveRevision = baseRevision ?? readyRevision;
-  const validation = effectiveDraft ? parseDraft(effectiveDraft) : null;
+  const currentDraft = draft ?? (ready ? toDraft(ready.values) : null);
 
-  async function save() {
-    if (!validation?.values) return;
-    const revision = effectiveRevision;
-    if (!revision) {
-      toast.error("Thresholds have not loaded yet.");
-      return;
-    }
-    const saved = await settings.save(validation.values, revision);
-    if (saved) {
-      setDirty(false);
-      toast.show("Thresholds saved", { variant: "success" });
-    } else {
-      toast.error("Could not save thresholds.");
-    }
+  if (!currentDraft) {
+    return (
+      <SettingsSection title="Quota Guard">
+        <Text style={{ color: theme.colors.foregroundMuted }}>Loading settings...</Text>
+      </SettingsSection>
+    );
   }
 
-  async function reset() {
-    const reset = await settings.reset();
-    if (reset) {
-      setDirty(false);
-      setFormEpoch((epoch) => epoch + 1);
-      toast.show("Thresholds reset to defaults", { variant: "success" });
-    } else {
-      toast.error("Could not reset thresholds.");
-    }
-  }
+  const { values: parsedValues, errors } = parseDraft(currentDraft);
+  const revision = baseRevision ?? ready?.revision ?? null;
+  const canSave = dirty && parsedValues !== null && revision !== null && !settings.saving;
 
-  const mutedText = {
-    color: theme.colors.foregroundMuted,
-    fontSize: theme.fontSize?.base ?? 14,
-    lineHeight: 20,
+  const updateDraft = (updater: (prev: Draft) => Draft) => {
+    setDirty(true);
+    setDraft((prev) => updater(prev ?? currentDraft));
   };
 
-  if (settings.status === "loading") {
-    return (
-      <SettingsSection title="Quota Guard thresholds">
-        <SettingsCard>
-          <Text style={mutedText}>Loading thresholds…</Text>
-        </SettingsCard>
-      </SettingsSection>
-    );
-  }
+  const handleSave = async () => {
+    if (!parsedValues || !revision) return;
+    try {
+      const ok = await settings.save(parsedValues, revision);
+      if (ok) {
+        setDirty(false);
+        toast.show("Quota Guard settings saved");
+      } else {
+        toast.show("Settings changed elsewhere; reloaded latest values");
+        setDirty(false);
+      }
+    } catch (err) {
+      toast.show(err instanceof Error ? err.message : "Failed to save settings");
+    }
+  };
 
-  if (settings.status === "error") {
-    return (
-      <SettingsSection title="Quota Guard thresholds">
-        <SettingsCard>
-          <Text style={[mutedText, { color: theme.colors.statusDanger }]}>
-            {settings.error}
-          </Text>
-          <SettingsAction
-            label="Settings read"
-            actionLabel="Retry"
-            onPress={() => void settings.reload()}
-          />
-        </SettingsCard>
-      </SettingsSection>
-    );
-  }
-
-  if (settings.status === "invalid") {
-    return (
-      <SettingsSection title="Quota Guard thresholds">
-        <SettingsCard>
-          <Text style={[mutedText, { color: theme.colors.statusDanger }]}>
-            Stored thresholds are invalid: {settings.error}
-          </Text>
-          <SettingsAction
-            label="Stored data"
-            actionLabel="Reset to defaults"
-            onPress={() => void reset()}
-          />
-        </SettingsCard>
-      </SettingsSection>
-    );
-  }
+  const handleReset = async () => {
+    try {
+      await settings.reset();
+      setDirty(false);
+      toast.show("Reset to default thresholds");
+    } catch (err) {
+      toast.show(err instanceof Error ? err.message : "Failed to reset settings");
+    }
+  };
 
   return (
-    <SettingsSection
-      title="Quota Guard thresholds"
-      info="Quota Guard keeps its composer pill hidden while context, turns, and provider quotas stay below these thresholds."
-    >
-      <SettingsCard>
-        {effectiveDraft
-          ? FIELDS.map((field) => (
+    <View style={{ gap: 16 }}>
+      <SettingsSection title="Context Guard">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Enable context guard"
+            hint="Warn or alert when conversation context grows large."
+            value={currentDraft.contextEnabled}
+            onValueChange={(value) =>
+              updateDraft((prev) => ({ ...prev, contextEnabled: value }))
+            }
+          />
+          {currentDraft.contextEnabled ? (
+            <>
               <SettingsInput
-                key={`${field.key}-${formEpoch}-${effectiveRevision ?? "initial"}`}
-                label={field.label}
-                hint={field.hint}
-                error={validation?.errors[field.key] ?? null}
-                initialValue={effectiveDraft[field.key]}
-                placeholder={field.placeholder}
-                onChangeText={(text) => {
-                  const current = draft ?? fallbackDraft;
-                  if (!current) return;
-                  setDraft({ ...current, [field.key]: text });
-                  setDirty(true);
-                }}
+                key={`ctx-warn-${formEpoch}`}
+                label="Context warning (tokens)"
+                hint="Show an amber context pill at or above this size."
+                initialValue={currentDraft.contextWarnTokens}
+                onChangeText={(value) =>
+                  updateDraft((prev) => ({ ...prev, contextWarnTokens: value }))
+                }
+                placeholder={String(DEFAULT_THRESHOLDS.contextWarnTokens)}
+                error={errors.contextWarnTokens}
               />
-            ))
-          : null}
-        <SettingsAction
-          label="Save changes"
-          actionLabel={settings.saving ? "Saving…" : "Save"}
-          disabled={
-            settings.saving || !dirty || validation?.values === null
-          }
-          onPress={() => void save()}
-        />
-        <SettingsAction
-          label="Defaults"
-          hint="Restore the default context, turn, and quota thresholds."
-          actionLabel="Reset"
-          disabled={settings.saving}
-          onPress={() => void reset()}
-        />
-      </SettingsCard>
-      {settings.saveError ? (
-        <Text
-          style={{
-            color: theme.colors.statusDanger,
-            fontSize: theme.fontSize?.sm ?? 12,
-            marginTop: 8,
-            paddingHorizontal: 4,
-          }}
-        >
-          {settings.saveError}
-        </Text>
-      ) : null}
-    </SettingsSection>
+              <SettingsInput
+                key={`ctx-crit-${formEpoch}`}
+                label="Context critical (tokens)"
+                hint="Show a red pill with Compact now at or above this size."
+                initialValue={currentDraft.contextCriticalTokens}
+                onChangeText={(value) =>
+                  updateDraft((prev) => ({ ...prev, contextCriticalTokens: value }))
+                }
+                placeholder={String(DEFAULT_THRESHOLDS.contextCriticalTokens)}
+                error={errors.contextCriticalTokens}
+              />
+            </>
+          ) : null}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Turns Guard">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Enable turns guard"
+            hint="Warn when a session exceeds a turn count."
+            value={currentDraft.turnsEnabled}
+            onValueChange={(value) =>
+              updateDraft((prev) => ({ ...prev, turnsEnabled: value }))
+            }
+          />
+          {currentDraft.turnsEnabled ? (
+            <SettingsInput
+              key={`turns-warn-${formEpoch}`}
+              label="Turns warning"
+              hint="Warn after this many user turns in the conversation."
+              initialValue={currentDraft.turnsWarn}
+              onChangeText={(value) =>
+                updateDraft((prev) => ({ ...prev, turnsWarn: value }))
+              }
+              placeholder={String(DEFAULT_THRESHOLDS.turnsWarn)}
+              error={errors.turnsWarn}
+            />
+          ) : null}
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="Provider Quotas">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Enable provider quota guard"
+            hint="Track usage windows for each provider below with separate thresholds."
+            value={currentDraft.quotaEnabled}
+            onValueChange={(value) =>
+              updateDraft((prev) => ({ ...prev, quotaEnabled: value }))
+            }
+          />
+        </SettingsCard>
+
+        {currentDraft.quotaEnabled ? (
+          <View style={{ gap: 10 }}>
+            {currentDraft.providerQuotas.map((rule, idx) => (
+              <SettingsCard key={rule.uid}>
+                <SettingsSwitch
+                  label={rule.match.trim() || `Provider #${idx + 1}`}
+                  hint="Enable quota alerts for providers matching this name/ID."
+                  value={rule.enabled}
+                  onValueChange={(value) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      providerQuotas: prev.providerQuotas.map((item, i) =>
+                        i === idx ? { ...item, enabled: value } : item,
+                      ),
+                    }))
+                  }
+                />
+                <SettingsInput
+                  key={`prov-match-${rule.uid}-${formEpoch}`}
+                  label="Provider match"
+                  hint="Substring matched against provider ID or name (e.g. claude, antigravity, openai)."
+                  initialValue={rule.match}
+                  onChangeText={(value) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      providerQuotas: prev.providerQuotas.map((item, i) =>
+                        i === idx ? { ...item, match: value } : item,
+                      ),
+                    }))
+                  }
+                  placeholder="claude"
+                  error={errors[`provider.${idx}.match`]}
+                />
+                <SettingsInput
+                  key={`prov-warn-${rule.uid}-${formEpoch}`}
+                  label="Warning (%)"
+                  initialValue={rule.warnPct}
+                  onChangeText={(value) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      providerQuotas: prev.providerQuotas.map((item, i) =>
+                        i === idx ? { ...item, warnPct: value } : item,
+                      ),
+                    }))
+                  }
+                  placeholder="85"
+                  error={errors[`provider.${idx}.warnPct`]}
+                />
+                <SettingsInput
+                  key={`prov-crit-${rule.uid}-${formEpoch}`}
+                  label="Critical (%)"
+                  initialValue={rule.criticalPct}
+                  onChangeText={(value) =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      providerQuotas: prev.providerQuotas.map((item, i) =>
+                        i === idx ? { ...item, criticalPct: value } : item,
+                      ),
+                    }))
+                  }
+                  placeholder="100"
+                  error={errors[`provider.${idx}.criticalPct`]}
+                />
+                <SettingsAction
+                  label="Remove"
+                  actionLabel="Remove provider"
+                  onPress={() =>
+                    updateDraft((prev) => ({
+                      ...prev,
+                      providerQuotas: prev.providerQuotas.filter((_, i) => i !== idx),
+                    }))
+                  }
+                />
+              </SettingsCard>
+            ))}
+
+            <SettingsCard>
+              <SettingsAction
+                label="New provider rule"
+                actionLabel="Add provider"
+                onPress={() =>
+                  updateDraft((prev) => ({
+                    ...prev,
+                    providerQuotas: [
+                      ...prev.providerQuotas,
+                      {
+                        uid: nextProviderUid++,
+                        match: "",
+                        enabled: true,
+                        warnPct: "85",
+                        criticalPct: "100",
+                      },
+                    ],
+                  }))
+                }
+              />
+            </SettingsCard>
+          </View>
+        ) : null}
+      </SettingsSection>
+
+      <SettingsSection title="Actions">
+        <SettingsCard>
+          <SettingsAction
+            label="Save changes"
+            actionLabel={settings.saving ? "Saving..." : "Save"}
+            onPress={() => void handleSave()}
+            disabled={!canSave}
+          />
+          <SettingsAction
+            label="Restore defaults"
+            actionLabel="Reset defaults"
+            onPress={() => void handleReset()}
+            disabled={settings.saving}
+          />
+        </SettingsCard>
+      </SettingsSection>
+    </View>
   );
 }

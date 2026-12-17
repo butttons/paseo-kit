@@ -103,7 +103,7 @@ async function listenersDarwin(): Promise<Listener[]> {
 	const out: Listener[] = [];
 	const seen = new Set<string>();
 	for (const line of stdout.split("\n").slice(1)) {
-		// node 12345 yash 24u IPv4 ... TCP *:3000 (LISTEN) — or 127.0.0.1:3000
+		// node 12345 user 24u IPv4 ... TCP *:3000 (LISTEN) — or 127.0.0.1:3000
 		const m = line.match(/^(\S+)\s+(\d+)\s+\S+\s+.*TCP\s+(\S+):(\d+)\s+\(LISTEN\)/);
 		if (!m) continue;
 		const key = `${m[2]}:${m[4]}`;
