@@ -1,0 +1,9 @@
+{
+  "id": "tab-names",
+  "name": "Tab Names",
+  "description": "Automatically titles new agent tabs in each workspace sequentially as V1, V2, V3, and so on instead of using the first message.",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.21.6"
+  }
+}
