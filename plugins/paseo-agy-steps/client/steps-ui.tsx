@@ -4,13 +4,13 @@ import type {
   PluginHostProps,
   PluginTimelineItemProps,
 } from "@getpaseo/plugin/client";
-
-type PluginTheme = PluginHostProps["theme"];
-import { ComposerPill, ScrollView } from "@getpaseo/plugin/client/ui";
+import { ComposerPill, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { Step, StepStatus, StepsPayload } from "./steps-parser";
 import { recordAgentSteps, useAgentSteps } from "./steps-store";
+
+type PluginTheme = PluginHostProps["theme"];
 
 function summarizeSteps(steps: Step[]) {
   const total = steps.length;
@@ -37,34 +37,19 @@ function summarizeSteps(steps: Step[]) {
   };
 }
 
-function getStatusGlyph(status: StepStatus): string {
+function getStatusMeta(status: StepStatus, theme: PluginTheme): { icon: string; color: string } {
   switch (status) {
     case "done":
-      return "✓";
+      return { icon: "CheckCircle2", color: theme.colors.statusSuccess };
     case "in_progress":
-      return "●";
+      return { icon: "CircleDot", color: theme.colors.statusWarning };
     case "failed":
-      return "✕";
+      return { icon: "XCircle", color: theme.colors.statusDanger };
     case "skipped":
-      return "–";
+      return { icon: "MinusCircle", color: theme.colors.foregroundMuted };
     case "pending":
     default:
-      return "○";
-  }
-}
-
-function getStatusColor(status: StepStatus, theme: PluginTheme): string {
-  switch (status) {
-    case "done":
-      return theme.colors.statusSuccess;
-    case "in_progress":
-      return theme.colors.accent;
-    case "failed":
-      return theme.colors.statusDanger;
-    case "skipped":
-    case "pending":
-    default:
-      return theme.colors.foregroundMuted;
+      return { icon: "Circle", color: theme.colors.foregroundMuted };
   }
 }
 
@@ -77,8 +62,8 @@ function StepRow({
   theme: PluginTheme;
   compact: boolean;
 }) {
-  const fontSize = theme.fontSize?.sm ?? (compact ? 12 : 13);
-  const glyphColor = getStatusColor(step.status, theme);
+  const fontSize = theme.fontSize?.sm ?? (compact ? 12 : 12);
+  const meta = getStatusMeta(step.status, theme);
   const isMuted = step.status === "done" || step.status === "skipped";
   const textColor =
     step.status === "failed"
@@ -96,18 +81,9 @@ function StepRow({
         paddingVertical: compact ? 3 : 4,
       }}
     >
-      <Text
-        style={{
-          color: glyphColor,
-          fontSize,
-          fontWeight: "600",
-          width: 14,
-          textAlign: "center",
-          lineHeight: fontSize * 1.4,
-        }}
-      >
-        {getStatusGlyph(step.status)}
-      </Text>
+      <View style={{ paddingTop: 2 }}>
+        <Icon name={meta.icon} size={13} color={meta.color} />
+      </View>
       <Text
         style={{
           flex: 1,
@@ -147,12 +123,14 @@ export function StepsTimelineCard({
   const summary = useMemo(() => summarizeSteps(steps), [steps]);
   const progressRatio = summary.total > 0 ? summary.done / summary.total : 0;
 
-  const baseFont = theme.fontSize?.sm ?? (layout.compact ? 12 : 13);
-  const badgeColor = summary.failed > 0
+  const sm = theme.fontSize?.sm ?? 12;
+  const statusColor = summary.failed > 0
     ? theme.colors.statusDanger
     : summary.allDone
       ? theme.colors.statusSuccess
-      : theme.colors.foregroundMuted;
+      : summary.inProgressStep
+        ? theme.colors.statusWarning
+        : theme.colors.foregroundMuted;
 
   return (
     <View
@@ -161,35 +139,33 @@ export function StepsTimelineCard({
         borderWidth: 1,
         borderColor: theme.colors.border,
         backgroundColor: theme.colors.surface1,
-        paddingHorizontal: layout.compact ? 10 : 12,
-        paddingVertical: layout.compact ? 8 : 10,
-        gap: 6,
+        padding: layout.compact ? 10 : 12,
+        gap: 8,
       }}
     >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Steps checklist, ${summary.done} of ${summary.total} done`}
         onPress={() => setCollapsed((prev) => !prev)}
-        style={{
+        style={({ pressed }) => ({
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
           gap: 8,
-        }}
+          opacity: pressed ? 0.75 : 1,
+        })}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-          <Text
-            style={{
-              color: theme.colors.foregroundMuted,
-              fontSize: baseFont - 1,
-            }}
-          >
-            {collapsed ? "▸" : "▾"}
-          </Text>
+          <Icon
+            name={collapsed ? "ChevronRight" : "ChevronDown"}
+            size={13}
+            color={theme.colors.foregroundMuted}
+          />
+          <Icon name="ListChecks" size={13} color={theme.colors.foregroundMuted} />
           <Text
             style={{
               color: theme.colors.foreground,
-              fontSize: baseFont,
+              fontSize: sm,
               fontWeight: "600",
             }}
           >
@@ -201,29 +177,53 @@ export function StepsTimelineCard({
               style={{
                 flex: 1,
                 color: theme.colors.foregroundMuted,
-                fontSize: baseFont - 1,
+                fontSize: 11,
               }}
             >
               · {summary.inProgressStep.title}
             </Text>
           ) : null}
         </View>
-        <Text
+
+        <View
           style={{
-            color: badgeColor,
-            fontSize: baseFont - 1,
-            fontWeight: "600",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            paddingHorizontal: 8,
+            paddingVertical: 2,
+            borderRadius: 999,
+            backgroundColor: theme.colors.surface0,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
           }}
         >
-          {summary.allDone ? `Done (${summary.total}/${summary.total})` : `${summary.done}/${summary.total}`}
-        </Text>
+          <View
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: statusColor,
+            }}
+          />
+          <Text
+            style={{
+              color: statusColor,
+              fontSize: 11,
+              fontWeight: "600",
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {summary.allDone ? `Done · ${summary.total}/${summary.total}` : `${summary.done}/${summary.total}`}
+          </Text>
+        </View>
       </Pressable>
 
       <View
         style={{
           height: 3,
           borderRadius: 2,
-          backgroundColor: theme.colors.surface2,
+          backgroundColor: theme.colors.surface0,
           overflow: "hidden",
         }}
       >
@@ -231,18 +231,23 @@ export function StepsTimelineCard({
           style={{
             height: 3,
             width: `${Math.round(progressRatio * 100)}%`,
-            backgroundColor:
-              summary.failed > 0
-                ? theme.colors.statusDanger
-                : summary.allDone
-                  ? theme.colors.statusSuccess
-                  : theme.colors.accent,
+            backgroundColor: statusColor,
           }}
         />
       </View>
 
       {!collapsed ? (
-        <View style={{ gap: 2, paddingTop: 2 }}>
+        <View
+          style={{
+            borderRadius: 8,
+            backgroundColor: theme.colors.surface0,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            gap: 2,
+          }}
+        >
           {steps.map((step, index) => (
             <StepRow
               key={`${index}-${step.title}`}
@@ -260,43 +265,132 @@ export function StepsTimelineCard({
 function StepsPopover({ theme, layout, agentId }: PluginComposerPillPopoverProps) {
   const steps = useAgentSteps(agentId);
   const summary = useMemo(() => summarizeSteps(steps ?? []), [steps]);
-  const titleSize = theme.fontSize?.base ?? 14;
-  const metaSize = theme.fontSize?.sm ?? 12;
+  const progressRatio = summary.total > 0 ? summary.done / summary.total : 0;
+  const base = theme.fontSize?.base ?? 14;
+  const sm = theme.fontSize?.sm ?? 12;
+
+  const statusColor = summary.failed > 0
+    ? theme.colors.statusDanger
+    : summary.allDone
+      ? theme.colors.statusSuccess
+      : summary.inProgressStep
+        ? theme.colors.statusWarning
+        : theme.colors.foregroundMuted;
 
   return (
     <View style={{ flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 }}>
+      {/* Header */}
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
           paddingHorizontal: 14,
-          paddingVertical: 10,
+          paddingVertical: 11,
           borderBottomWidth: 1,
           borderBottomColor: theme.colors.border,
         }}
       >
-        <Text style={{ color: theme.colors.foreground, fontSize: titleSize, fontWeight: "600" }}>
-          Steps
-        </Text>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: metaSize }}>
-          {summary.done}/{summary.total}
-        </Text>
-      </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 4 }}>
-        {steps && steps.length > 0 ? (
-          steps.map((step, index) => (
-            <StepRow
-              key={`${index}-${step.title}`}
-              step={step}
-              theme={theme}
-              compact={layout.compact}
-            />
-          ))
-        ) : (
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: metaSize }}>
-            No steps reported yet.
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+          <Icon name="ListChecks" size={14} color={theme.colors.foregroundMuted} />
+          <Text style={{ color: theme.colors.foreground, fontSize: base, fontWeight: "600" }}>
+            Steps
           </Text>
+        </View>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            paddingHorizontal: 8,
+            paddingVertical: 2,
+            borderRadius: 999,
+            backgroundColor: theme.colors.surface1,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+          }}
+        >
+          {summary.total > 0 ? (
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: statusColor,
+              }}
+            />
+          ) : null}
+          <Text
+            style={{
+              color: summary.total > 0 ? statusColor : theme.colors.foregroundMuted,
+              fontSize: 11,
+              fontWeight: "600",
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {summary.done}/{summary.total}
+          </Text>
+        </View>
+      </View>
+
+      {/* Body */}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 10 }}>
+        {steps && steps.length > 0 ? (
+          <View
+            style={{
+              padding: 12,
+              borderRadius: 10,
+              backgroundColor: theme.colors.surface1,
+              borderWidth: 1,
+              borderColor: theme.colors.border,
+              gap: 9,
+            }}
+          >
+            <View
+              style={{
+                height: 3,
+                borderRadius: 2,
+                backgroundColor: theme.colors.surface0,
+                overflow: "hidden",
+              }}
+            >
+              <View
+                style={{
+                  height: 3,
+                  width: `${Math.round(progressRatio * 100)}%`,
+                  backgroundColor: statusColor,
+                }}
+              />
+            </View>
+
+            <View
+              style={{
+                borderRadius: 8,
+                backgroundColor: theme.colors.surface0,
+                borderWidth: 1,
+                borderColor: theme.colors.border,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                gap: 2,
+              }}
+            >
+              {steps.map((step, index) => (
+                <StepRow
+                  key={`${index}-${step.title}`}
+                  step={step}
+                  theme={theme}
+                  compact={layout.compact}
+                />
+              ))}
+            </View>
+          </View>
+        ) : (
+          <View style={{ paddingVertical: 24, alignItems: "center", gap: 6 }}>
+            <Icon name="ListChecks" size={20} color={theme.colors.foregroundMuted} />
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: sm }}>
+              No steps reported yet.
+            </Text>
+          </View>
         )}
       </ScrollView>
     </View>
@@ -308,13 +402,11 @@ export function StepsComposerPill({ agentId, openPopover }: PluginComposerPillIt
   if (!steps || steps.length === 0) return null;
 
   const summary = summarizeSteps(steps);
-  const label = summary.allDone
-    ? `Steps ${summary.done}/${summary.total}`
-    : `Steps ${summary.done}/${summary.total}`;
+  const label = `Steps ${summary.done}/${summary.total}`;
 
   return (
     <ComposerPill
-      icon="ListChecks"
+      icon={summary.allDone ? "CheckCircle2" : "ListChecks"}
       label={label}
       onPress={() => openPopover(StepsPopover)}
     />
