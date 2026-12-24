@@ -11,37 +11,18 @@ import {
   useWorkspaces,
 } from "@getpaseo/plugin/client";
 import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View, Image } from "react-native";
-import { type HostStyle, type ProjectGroup, groupsSettings } from "../shared/groups";
+import {
+  type HostStyle,
+  type ProjectGroup,
+  groupsSettings,
+  hasGroupsData,
+  legacyDeviceGroupsSettings,
+} from "../shared/groups";
 
 function makeGroupId(): string {
   return `grp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function indicatorColor(
-  indicator: string | undefined,
-  colors: PluginSidebarViewProps["theme"]["colors"],
-): string {
-  switch (indicator) {
-    case "running":
-    case "working":
-    case "active":
-      return colors.accent;
-    case "attention":
-    case "needs_input":
-    case "waiting":
-      return colors.statusWarning;
-    case "error":
-    case "failed":
-      return colors.statusDanger;
-    case "done":
-    case "success":
-    case "completed":
-      return colors.statusSuccess;
-    default:
-      return colors.foregroundMuted;
-  }
 }
 
 function IconButton({
@@ -146,7 +127,6 @@ function WorkspaceRow({
 
   const label = workspace.title ?? workspace.name;
   const isPinned = workspace.pinnedAt !== null;
-  const dotColor = indicatorColor(workspace.indicator, theme.colors);
   const fontSize = theme.fontSize?.base ?? 13;
   const branch = workspace.branch;
   const metaHost = showHost ? hostLabel : undefined;
@@ -211,19 +191,8 @@ function WorkspaceRow({
             minHeight: 24,
             flexDirection: "row",
             alignItems: "center",
-            gap: 8,
           }}
         >
-          <View
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 3.5,
-              backgroundColor: dotColor,
-              alignSelf: hasMeta ? "flex-start" : "center",
-              marginTop: hasMeta ? 6 : 0,
-            }}
-          />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text
               numberOfLines={1}
@@ -879,6 +848,8 @@ export function GroupedSidebarView({
   theme,
 }: PluginSidebarViewProps) {
   const settings = useSettings(groupsSettings);
+  const legacySettings = useSettings(legacyDeviceGroupsSettings);
+  const autoMigratedRef = useRef(false);
   const hosts = useHosts();
   const hostLabels = useMemo(() => {
     const map = new Map<string, string>();
@@ -923,6 +894,16 @@ export function GroupedSidebarView({
   const activeWorkspaceKey = active.workspace?.key ?? null;
 
   const readySettings = settings.status === "ready" ? settings : null;
+  const readyLegacy = legacySettings.status === "ready" ? legacySettings : null;
+
+  useEffect(() => {
+    if (autoMigratedRef.current) return;
+    if (!readySettings || !readyLegacy) return;
+    if (hasGroupsData(readySettings.values) || !hasGroupsData(readyLegacy.values)) return;
+    autoMigratedRef.current = true;
+    void readySettings.save(readyLegacy.values, readySettings.revision);
+  }, [readySettings, readyLegacy]);
+
   const groups = readySettings?.values.groups ?? [];
   const assignments = readySettings?.values.assignments ?? {};
   const collapsed = readySettings?.values.collapsed ?? {};

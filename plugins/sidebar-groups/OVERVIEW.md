@@ -10,11 +10,12 @@ Select **Grouped** under Settings -> Sidebar -> Sidebar view, or run **Toggle gr
 
 ## Setup
 
-Requires Paseo 0.22.4 or newer. Runs entirely in the client with no daemon subprocess or external tools.
+Requires Paseo 0.22.4 or newer. Stores groups, assignments, collapse state, host styles, and project order on the connected host so desktop and mobile clients share the same layout.
 
 ## Capabilities and data
 
 - Create and remove flat groups.
 - Assign or unassign projects to a group inline.
 - Collapse or expand groups and projects.
-- Groups, project assignments, and collapse state are stored locally on the device using Paseo device settings. No data leaves the device.
+- Groups, project assignments, collapse state, host styles, and project order are stored on the host using Paseo host settings.
+- Includes a one-click import from legacy device settings for migrating existing local groups.

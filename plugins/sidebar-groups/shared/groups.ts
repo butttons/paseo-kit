@@ -30,7 +30,23 @@ export type GroupsSettings = z.infer<typeof groupsSettingsSchema>;
 
 export const groupsSettings = defineSettings({
   id: "groups",
+  scope: "host",
+  version: 1,
+  schema: groupsSettingsSchema,
+});
+
+export const legacyDeviceGroupsSettings = defineSettings({
+  id: "groups",
   scope: "device",
   version: 1,
   schema: groupsSettingsSchema,
 });
+
+export function hasGroupsData(values: GroupsSettings): boolean {
+  return (
+    values.groups.length > 0 ||
+    Object.keys(values.assignments).length > 0 ||
+    Object.keys(values.hosts).length > 0 ||
+    values.projectOrder.length > 0
+  );
+}

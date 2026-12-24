@@ -9,12 +9,14 @@ import {
   SettingsRow,
   SettingsSection,
 } from "@getpaseo/plugin/client/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, Text, TextInput, View } from "react-native";
 import {
   type HostStyle,
   type ProjectGroup,
   groupsSettings,
+  hasGroupsData,
+  legacyDeviceGroupsSettings,
 } from "../shared/groups";
 
 const HOST_PRESET_ICONS = [
@@ -581,8 +583,36 @@ function HostEditorCard({
 export function HostStylesSettings({ theme }: PluginSurfaceProps) {
   const hosts = useHosts();
   const settings = useSettings(groupsSettings);
+  const legacySettings = useSettings(legacyDeviceGroupsSettings);
+  const autoMigratedRef = useRef(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
 
   const readySettings = settings.status === "ready" ? settings : null;
+  const readyLegacy = legacySettings.status === "ready" ? legacySettings : null;
+  const legacyHasData = readyLegacy ? hasGroupsData(readyLegacy.values) : false;
+  const hostHasData = readySettings ? hasGroupsData(readySettings.values) : false;
+
+  const importFromDevice = useCallback(async () => {
+    if (!readySettings || !readyLegacy) return;
+    setImportStatus(null);
+    const saved = await readySettings.save(
+      readyLegacy.values,
+      readySettings.revision,
+    );
+    if (saved) {
+      setImportStatus("Imported device groups into this host.");
+    } else {
+      setImportStatus("Could not import device groups.");
+    }
+  }, [readySettings, readyLegacy]);
+
+  useEffect(() => {
+    if (autoMigratedRef.current) return;
+    if (!readySettings || !readyLegacy) return;
+    if (hostHasData || !legacyHasData) return;
+    autoMigratedRef.current = true;
+    void importFromDevice();
+  }, [readySettings, readyLegacy, hostHasData, legacyHasData, importFromDevice]);
 
   const updateHostStyle = useCallback(
     async (serverId: string, patch: Partial<HostStyle>) => {
@@ -647,6 +677,89 @@ export function HostStylesSettings({ theme }: PluginSurfaceProps) {
         <Text style={{ color: theme.colors.statusDanger, fontSize: 12 }}>
           {settings.saveError}
         </Text>
+      ) : null}
+
+      {legacyHasData && readyLegacy ? (
+        <SettingsSection
+          title="Import from this device"
+          info="Groups are now stored per host so desktop and mobile clients share the same layout."
+        >
+          <SettingsCard>
+            <View
+              style={{
+                padding: 14,
+                gap: 10,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 180, gap: 2 }}>
+                <Text
+                  style={{
+                    color: theme.colors.foreground,
+                    fontSize: theme.fontSize?.base ?? 13,
+                    fontWeight: "500",
+                  }}
+                >
+                  Found legacy groups on this device
+                </Text>
+                <Text
+                  style={{
+                    color: theme.colors.foregroundMuted,
+                    fontSize: 12,
+                  }}
+                >
+                  {readyLegacy.values.groups.length} groups,{" "}
+                  {Object.keys(readyLegacy.values.assignments).length}{" "}
+                  assignments, {Object.keys(readyLegacy.values.hosts).length}{" "}
+                  host styles
+                </Text>
+                {importStatus ? (
+                  <Text
+                    style={{
+                      color: theme.colors.statusSuccess,
+                      fontSize: 12,
+                      marginTop: 2,
+                    }}
+                  >
+                    {importStatus}
+                  </Text>
+                ) : null}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Import from this device"
+                disabled={settings.saving}
+                onPress={() => {
+                  void importFromDevice();
+                }}
+                style={({ pressed }) => ({
+                  height: 32,
+                  paddingHorizontal: 14,
+                  borderRadius: 6,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: settings.saving
+                    ? theme.colors.surface2
+                    : theme.colors.accent,
+                  opacity: pressed ? 0.85 : 1,
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "600",
+                    color: "#fff",
+                  }}
+                >
+                  {settings.saving ? "Importing…" : "Import from this device"}
+                </Text>
+              </Pressable>
+            </View>
+          </SettingsCard>
+        </SettingsSection>
       ) : null}
 
       <SettingsSection
