@@ -44,3 +44,4 @@ paseo plugin reload <plugin-id>
 | **quota-guard**     | `plugins/quota-guard`     | Guardrails and alerts for model/provider quota usage.     |
 | **paseo-agy-steps** | `plugins/paseo-agy-steps` | Display structured step progress for Antigravity agents.                                                |
 | **tab-names**       | `plugins/tab-names`       | Automatically name new agent tabs sequentially (`V1`, `V2`, `V3`, ...) per workspace.                   |
+| **sidebar-groups**  | `plugins/sidebar-groups`  | Sidebar view with one level of grouping: create groups and assign projects to them.                     |

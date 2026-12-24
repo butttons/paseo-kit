@@ -1,0 +1,9 @@
+{
+  "id": "sidebar-groups",
+  "name": "Sidebar Groups",
+  "description": "Adds one level of project grouping to the sidebar. Create groups and assign projects to them.",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.4"
+  }
+}
