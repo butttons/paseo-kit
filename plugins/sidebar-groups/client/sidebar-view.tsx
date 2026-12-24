@@ -1,3 +1,4 @@
+import type { WorkspaceIndicator } from "@getpaseo/plugin";
 import {
   type PluginSidebarViewProps,
   type ProjectRef,
@@ -16,10 +17,26 @@ import { Pressable, ScrollView, Text, TextInput, View, Image } from "react-nativ
 import {
   type HostStyle,
   type ProjectGroup,
+  type SidebarViewMode,
   groupsSettings,
   hasGroupsData,
   legacyDeviceGroupsSettings,
 } from "../shared/groups";
+
+type StatusSectionMeta = {
+  key: WorkspaceIndicator;
+  label: string;
+  colorKey: "statusWarning" | "statusDanger" | "accent" | "foregroundMuted";
+};
+
+const STATUS_SECTIONS: readonly StatusSectionMeta[] = [
+  { key: "needs_input", label: "Needs input", colorKey: "statusWarning" },
+  { key: "failed", label: "Failed", colorKey: "statusDanger" },
+  { key: "running", label: "Running", colorKey: "accent" },
+  { key: "waiting", label: "Waiting", colorKey: "statusWarning" },
+  { key: "attention", label: "Attention", colorKey: "statusWarning" },
+  { key: "done", label: "Done", colorKey: "foregroundMuted" },
+];
 
 function makeGroupId(): string {
   return `grp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -94,6 +111,7 @@ function WorkspaceRow({
   hostLabel,
   hostStyle,
   showHost,
+  showProject = false,
   active,
   indent,
   navigation,
@@ -103,6 +121,7 @@ function WorkspaceRow({
   hostLabel: string | undefined;
   hostStyle: HostStyle | undefined;
   showHost: boolean;
+  showProject?: boolean;
   active: boolean;
   indent: number;
   navigation: PluginSidebarViewProps["navigation"];
@@ -118,6 +137,7 @@ function WorkspaceRow({
     title: item.title,
     name: item.name,
     branch: item.branch,
+    projectDisplayName: item.projectDisplayName,
     indicator: item.indicator,
     indicatorLabel: item.indicatorLabel,
     pinnedAt: item.pinnedAt,
@@ -129,8 +149,9 @@ function WorkspaceRow({
   const isPinned = workspace.pinnedAt !== null;
   const fontSize = theme.fontSize?.base ?? 13;
   const branch = workspace.branch;
+  const metaProject = showProject ? workspace.projectDisplayName : undefined;
   const metaHost = showHost ? hostLabel : undefined;
-  const hasMeta = Boolean(metaHost || branch);
+  const hasMeta = Boolean(metaProject || metaHost || branch);
 
   const handleArchive = async (force = false) => {
     if (archiving) return;
@@ -216,6 +237,46 @@ function WorkspaceRow({
                   marginTop: 1,
                 }}
               >
+                {metaProject ? (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 3,
+                      flexShrink: 1,
+                    }}
+                  >
+                    <Icon
+                      name="Folder"
+                      size={11}
+                      color={theme.colors.foregroundMuted}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        color: theme.colors.foregroundMuted,
+                        fontSize: 11,
+                        lineHeight: 14,
+                        opacity: 0.9,
+                        flexShrink: 1,
+                      }}
+                    >
+                      {metaProject}
+                    </Text>
+                  </View>
+                ) : null}
+                {metaProject && (metaHost || branch) ? (
+                  <Text
+                    style={{
+                      color: theme.colors.foregroundMuted,
+                      fontSize: 11,
+                      lineHeight: 14,
+                      opacity: 0.5,
+                    }}
+                  >
+                    ·
+                  </Text>
+                ) : null}
                 {metaHost ? (
                   <View
                     style={{
@@ -554,15 +615,6 @@ function GroupHeaderRow({
           />
         ) : group.icon ? (
           <Icon name={group.icon} size={14} color={accentColor} />
-        ) : group.color ? (
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: group.color,
-            }}
-          />
         ) : null}
         <Text
           numberOfLines={1}
@@ -596,6 +648,145 @@ function GroupHeaderRow({
         fontSize={13}
         lineHeight={15}
       />
+    </View>
+  );
+}
+
+function StatusSectionHeaderRow({
+  label,
+  color,
+  count,
+  isCollapsed,
+  theme,
+  onToggleCollapse,
+}: {
+  label: string;
+  color: string;
+  count: number;
+  isCollapsed: boolean;
+  theme: PluginSidebarViewProps["theme"];
+  onToggleCollapse: () => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${isCollapsed ? "Expand" : "Collapse"} ${label}`}
+      onPress={onToggleCollapse}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={{
+        minHeight: 28,
+        paddingLeft: 8,
+        paddingRight: 8,
+        marginHorizontal: 4,
+        borderRadius: 6,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        backgroundColor: hovered ? theme.colors.surface1 : "transparent",
+      }}
+    >
+      <Text
+        style={{
+          width: 12,
+          textAlign: "center",
+          color: theme.colors.foregroundMuted,
+          fontSize: 11,
+        }}
+      >
+        {isCollapsed ? "▸" : "▾"}
+      </Text>
+      <Text
+        numberOfLines={1}
+        style={{
+          flexShrink: 1,
+          color,
+          fontSize: 12,
+          fontWeight: "600",
+          letterSpacing: 0.3,
+        }}
+      >
+        {label}
+      </Text>
+      <Text
+        style={{
+          color: theme.colors.foregroundMuted,
+          fontSize: 12,
+          opacity: 0.7,
+        }}
+      >
+        {count}
+      </Text>
+    </Pressable>
+  );
+}
+
+function ViewModeToggle({
+  viewMode,
+  theme,
+  onChange,
+}: {
+  viewMode: SidebarViewMode;
+  theme: PluginSidebarViewProps["theme"];
+  onChange: (mode: SidebarViewMode) => void;
+}) {
+  const options: readonly { mode: SidebarViewMode; label: string }[] = [
+    { mode: "projects", label: "Projects" },
+    { mode: "status", label: "Status" },
+  ];
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 2,
+        borderRadius: 6,
+        backgroundColor: theme.colors.surface1,
+        gap: 2,
+      }}
+    >
+      {options.map((opt) => {
+        const selected = viewMode === opt.mode;
+        return (
+          <Pressable
+            key={opt.mode}
+            accessibilityRole="button"
+            accessibilityLabel={`View by ${opt.label}`}
+            accessibilityState={{ selected }}
+            onPress={() => {
+              if (!selected) {
+                onChange(opt.mode);
+              }
+            }}
+            style={({ pressed }) => ({
+              paddingHorizontal: 8,
+              paddingVertical: 3,
+              borderRadius: 4,
+              backgroundColor: selected
+                ? theme.colors.surface2
+                : pressed
+                  ? theme.colors.surface2
+                  : "transparent",
+            })}
+          >
+            <Text
+              style={{
+                fontSize: 12,
+                lineHeight: 15,
+                fontWeight: selected ? "600" : "500",
+                color: selected
+                  ? theme.colors.foreground
+                  : theme.colors.foregroundMuted,
+              }}
+            >
+              {opt.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -878,6 +1069,18 @@ export function GroupedSidebarView({
         ? workspace.projectDisplayName.trim().toLowerCase()
         : "__none__",
   });
+  const statusWorkspaceGroups = useWorkspaces({
+    where: (workspace) => workspace.pinnedAt === null && !workspace.background,
+    orderBy: (a, b) => {
+      const aTime = a.lastPromptAt ?? a.statusEnteredAt ?? a.createdAt ?? "";
+      const bTime = b.lastPromptAt ?? b.statusEnteredAt ?? b.createdAt ?? "";
+      if (aTime !== bTime) {
+        return bTime.localeCompare(aTime);
+      }
+      return a.name.localeCompare(b.name);
+    },
+    groupBy: (workspace) => workspace.indicator,
+  });
 
   const [addingGroup, setAddingGroup] = useState(false);
   const [groupDraft, setGroupDraft] = useState("");
@@ -890,6 +1093,14 @@ export function GroupedSidebarView({
     }
     return map;
   }, [workspaceGroups]);
+
+  const workspacesByStatus = useMemo(() => {
+    const map = new Map<string, readonly WorkspaceRef[]>();
+    for (const bucket of statusWorkspaceGroups) {
+      map.set(bucket.key, bucket.items);
+    }
+    return map;
+  }, [statusWorkspaceGroups]);
 
   const activeWorkspaceKey = active.workspace?.key ?? null;
 
@@ -909,6 +1120,7 @@ export function GroupedSidebarView({
   const collapsed = readySettings?.values.collapsed ?? {};
   const hostStyles = readySettings?.values.hosts ?? {};
   const projectOrder = readySettings?.values.projectOrder ?? [];
+  const viewMode: SidebarViewMode = readySettings?.values.viewMode ?? "projects";
 
   const validGroupIds = useMemo(() => new Set(groups.map((g) => g.id)), [groups]);
 
@@ -1091,7 +1303,33 @@ export function GroupedSidebarView({
     [readySettings],
   );
 
+  const handleSetViewMode = useCallback(
+    async (nextMode: SidebarViewMode) => {
+      if (!readySettings) return;
+      if (nextMode === "status") {
+        setAddingGroup(false);
+        setGroupDraft("");
+      }
+      await readySettings.save(
+        {
+          ...readySettings.values,
+          viewMode: nextMode,
+        },
+        readySettings.revision,
+      );
+    },
+    [readySettings],
+  );
+
   const orphanWorkspaces = workspacesByProject.get("__none__") ?? [];
+  const nonEmptyStatusSections = useMemo(
+    () =>
+      STATUS_SECTIONS.map((section) => ({
+        ...section,
+        workspaces: workspacesByStatus.get(section.key) ?? [],
+      })).filter((section) => section.workspaces.length > 0),
+    [workspacesByStatus],
+  );
 
   if (settings.status === "loading") {
     return (
@@ -1167,299 +1405,366 @@ export function GroupedSidebarView({
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 8,
         }}
       >
-        <Text
-          style={{
-            color: theme.colors.foregroundMuted,
-            fontSize: 12,
-            fontWeight: "600",
-            letterSpacing: 0.4,
+        <ViewModeToggle
+          viewMode={viewMode}
+          theme={theme}
+          onChange={(mode) => {
+            void handleSetViewMode(mode);
           }}
-        >
-          PROJECTS
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={addingGroup ? "Cancel new group" : "New group"}
-          onPress={() => {
-            setAddingGroup((open) => !open);
-            setGroupDraft("");
-          }}
-          style={({ pressed }) => ({
-            paddingHorizontal: 6,
-            paddingVertical: 2,
-            borderRadius: 4,
-            backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-          })}
-        >
-          <Text
-            style={{
-              color: addingGroup ? theme.colors.foregroundMuted : theme.colors.accent,
-              fontSize: 12,
-              fontWeight: "500",
-            }}
-          >
-            {addingGroup ? "Cancel" : "+ Group"}
-          </Text>
-        </Pressable>
-      </View>
-
-      {addingGroup ? (
-        <View
-          style={{
-            paddingHorizontal: 12,
-            paddingBottom: 8,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
-          <TextInput
-            value={groupDraft}
-            onChangeText={setGroupDraft}
-            onSubmitEditing={() => {
-              void handleCreateGroup();
-            }}
-            placeholder="Group name"
-            placeholderTextColor={theme.colors.foregroundMuted}
-            autoFocus
-            returnKeyType="done"
-            style={{
-              flex: 1,
-              minHeight: 28,
-              paddingHorizontal: 8,
-              paddingVertical: 4,
-              borderRadius: 6,
-              borderWidth: 1,
-              borderColor: theme.colors.border,
-              color: theme.colors.foreground,
-              backgroundColor: theme.colors.surface1,
-              fontSize: 12,
-            }}
-          />
+        />
+        {viewMode === "projects" ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Create group"
-            disabled={!groupDraft.trim() || settings.saving}
+            accessibilityLabel={addingGroup ? "Cancel new group" : "New group"}
             onPress={() => {
-              void handleCreateGroup();
+              setAddingGroup((open) => !open);
+              setGroupDraft("");
             }}
             style={({ pressed }) => ({
-              minHeight: 28,
-              paddingHorizontal: 10,
-              borderRadius: 6,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor:
-                !groupDraft.trim() || settings.saving
-                  ? theme.colors.surface1
-                  : theme.colors.surface2,
-              opacity: pressed ? 0.8 : 1,
+              paddingHorizontal: 6,
+              paddingVertical: 2,
+              borderRadius: 4,
+              backgroundColor: pressed ? theme.colors.surface2 : "transparent",
             })}
           >
             <Text
               style={{
-                color:
-                  !groupDraft.trim() || settings.saving
-                    ? theme.colors.foregroundMuted
-                    : theme.colors.foreground,
+                color: addingGroup ? theme.colors.foregroundMuted : theme.colors.accent,
                 fontSize: 12,
                 fontWeight: "500",
               }}
             >
-              Add
+              {addingGroup ? "Cancel" : "+ Group"}
             </Text>
           </Pressable>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
 
-      {settings.saveError ? (
-        <Text
-          style={{
-            paddingHorizontal: 12,
-            paddingBottom: 6,
-            color: theme.colors.statusDanger,
-            fontSize: 11,
-          }}
-        >
-          {settings.saveError}
-        </Text>
-      ) : null}
-
-      {groups.map((group) => {
-        const groupProjects = projectsByGroup.get(group.id) ?? [];
-        const isGroupCollapsed = Boolean(collapsed[group.id]);
-
-        return (
-          <View key={group.id} style={{ marginTop: 4 }}>
-            <GroupHeaderRow
-              group={group}
-              count={groupProjects.length}
-              isCollapsed={isGroupCollapsed}
-              theme={theme}
-              onToggleCollapse={() => {
-                void handleToggleCollapse(group.id);
+      {viewMode === "status" ? (
+        <>
+          {settings.saveError ? (
+            <Text
+              style={{
+                paddingHorizontal: 12,
+                paddingBottom: 6,
+                color: theme.colors.statusDanger,
+                fontSize: 11,
               }}
-              onDelete={() => {
-                void handleDeleteGroup(group.id);
-              }}
-            />
+            >
+              {settings.saveError}
+            </Text>
+          ) : null}
 
-            {!isGroupCollapsed
-              ? groupProjects.length > 0
-                ? groupProjects.map((merged, idx) => (
-                    <ProjectSection
-                      key={merged.key}
-                      projectRef={merged.primaryRef}
-                      displayName={merged.displayName}
-                      hostCount={merged.hostCount}
-                      hostLabels={hostLabels}
-                      hostStyles={hostStyles}
-                      showHost={showHost}
-                      activeWorkspaceKey={activeWorkspaceKey}
-                      workspaces={workspacesByProject.get(merged.key) ?? []}
-                      groups={groups}
-                      assignedGroupId={group.id}
-                      collapsed={Boolean(collapsed[merged.key])}
-                      assigning={assigningProjectKey === merged.key}
-                      canMoveUp={idx > 0}
-                      canMoveDown={idx < groupProjects.length - 1}
-                      indent={22}
-                      navigation={navigation}
-                      theme={theme}
-                      onToggleCollapse={() => {
-                        void handleToggleCollapse(merged.key);
-                      }}
-                      onToggleAssign={() =>
-                        setAssigningProjectKey((prev) =>
-                          prev === merged.key ? null : merged.key,
-                        )
-                      }
-                      onAssign={(groupId) => {
-                        void handleAssignProject(merged.key, groupId);
-                      }}
-                      onMoveUp={() => {
-                        void handleMoveProject(groupProjects, idx, -1);
-                      }}
-                      onMoveDown={() => {
-                        void handleMoveProject(groupProjects, idx, 1);
-                      }}
-                    />
-                  ))
-                : (
-                    <Text
-                      style={{
-                        paddingLeft: 36,
-                        paddingVertical: 4,
-                        color: theme.colors.foregroundMuted,
-                        fontSize: 11,
-                      }}
-                    >
-                      No projects assigned
-                    </Text>
-                  )
-              : null}
-          </View>
-        );
-      })}
-
-      {ungroupedProjects.length > 0 ? (
-        <View style={{ marginTop: groups.length > 0 ? 10 : 0 }}>
-          {groups.length > 0 ? (
+          {nonEmptyStatusSections.length > 0 ? (
+            nonEmptyStatusSections.map((section) => {
+              const collapseKey = `status:${section.key}`;
+              const isSectionCollapsed = Boolean(collapsed[collapseKey]);
+              return (
+                <View key={section.key} style={{ marginTop: 4 }}>
+                  <StatusSectionHeaderRow
+                    label={section.label}
+                    color={theme.colors[section.colorKey]}
+                    count={section.workspaces.length}
+                    isCollapsed={isSectionCollapsed}
+                    theme={theme}
+                    onToggleCollapse={() => {
+                      void handleToggleCollapse(collapseKey);
+                    }}
+                  />
+                  {!isSectionCollapsed
+                    ? section.workspaces.map((wsRef) => (
+                        <WorkspaceRow
+                          key={wsRef.key}
+                          reference={wsRef}
+                          hostLabel={hostLabels.get(wsRef.hostId)}
+                          hostStyle={hostStyles[wsRef.hostId]}
+                          showHost={showHost}
+                          showProject
+                          active={activeWorkspaceKey === wsRef.key}
+                          indent={12}
+                          navigation={navigation}
+                          theme={theme}
+                        />
+                      ))
+                    : null}
+                </View>
+              );
+            })
+          ) : (
+            <View style={{ paddingHorizontal: 12, paddingVertical: 16 }}>
+              <Text
+                style={{
+                  color: theme.colors.foregroundMuted,
+                  fontSize: 12,
+                }}
+              >
+                No unpinned workspaces
+              </Text>
+            </View>
+          )}
+        </>
+      ) : (
+        <>
+          {addingGroup ? (
             <View
               style={{
                 paddingHorizontal: 12,
-                paddingBottom: 2,
-                borderTopWidth: 1,
-                borderTopColor: theme.colors.border,
-                paddingTop: 8,
+                paddingBottom: 8,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
               }}
             >
+              <TextInput
+                value={groupDraft}
+                onChangeText={setGroupDraft}
+                onSubmitEditing={() => {
+                  void handleCreateGroup();
+                }}
+                placeholder="Group name"
+                placeholderTextColor={theme.colors.foregroundMuted}
+                autoFocus
+                returnKeyType="done"
+                style={{
+                  flex: 1,
+                  minHeight: 28,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 6,
+                  borderWidth: 1,
+                  borderColor: theme.colors.border,
+                  color: theme.colors.foreground,
+                  backgroundColor: theme.colors.surface1,
+                  fontSize: 12,
+                }}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Create group"
+                disabled={!groupDraft.trim() || settings.saving}
+                onPress={() => {
+                  void handleCreateGroup();
+                }}
+                style={({ pressed }) => ({
+                  minHeight: 28,
+                  paddingHorizontal: 10,
+                  borderRadius: 6,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor:
+                    !groupDraft.trim() || settings.saving
+                      ? theme.colors.surface1
+                      : theme.colors.surface2,
+                  opacity: pressed ? 0.8 : 1,
+                })}
+              >
+                <Text
+                  style={{
+                    color:
+                      !groupDraft.trim() || settings.saving
+                        ? theme.colors.foregroundMuted
+                        : theme.colors.foreground,
+                    fontSize: 12,
+                    fontWeight: "500",
+                  }}
+                >
+                  Add
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {settings.saveError ? (
+            <Text
+              style={{
+                paddingHorizontal: 12,
+                paddingBottom: 6,
+                color: theme.colors.statusDanger,
+                fontSize: 11,
+              }}
+            >
+              {settings.saveError}
+            </Text>
+          ) : null}
+
+          {groups.map((group) => {
+            const groupProjects = projectsByGroup.get(group.id) ?? [];
+            const isGroupCollapsed = Boolean(collapsed[group.id]);
+
+            return (
+              <View key={group.id} style={{ marginTop: 4 }}>
+                <GroupHeaderRow
+                  group={group}
+                  count={groupProjects.length}
+                  isCollapsed={isGroupCollapsed}
+                  theme={theme}
+                  onToggleCollapse={() => {
+                    void handleToggleCollapse(group.id);
+                  }}
+                  onDelete={() => {
+                    void handleDeleteGroup(group.id);
+                  }}
+                />
+
+                {!isGroupCollapsed
+                  ? groupProjects.length > 0
+                    ? groupProjects.map((merged, idx) => (
+                        <ProjectSection
+                          key={merged.key}
+                          projectRef={merged.primaryRef}
+                          displayName={merged.displayName}
+                          hostCount={merged.hostCount}
+                          hostLabels={hostLabels}
+                          hostStyles={hostStyles}
+                          showHost={showHost}
+                          activeWorkspaceKey={activeWorkspaceKey}
+                          workspaces={workspacesByProject.get(merged.key) ?? []}
+                          groups={groups}
+                          assignedGroupId={group.id}
+                          collapsed={Boolean(collapsed[merged.key])}
+                          assigning={assigningProjectKey === merged.key}
+                          canMoveUp={idx > 0}
+                          canMoveDown={idx < groupProjects.length - 1}
+                          indent={22}
+                          navigation={navigation}
+                          theme={theme}
+                          onToggleCollapse={() => {
+                            void handleToggleCollapse(merged.key);
+                          }}
+                          onToggleAssign={() =>
+                            setAssigningProjectKey((prev) =>
+                              prev === merged.key ? null : merged.key,
+                            )
+                          }
+                          onAssign={(groupId) => {
+                            void handleAssignProject(merged.key, groupId);
+                          }}
+                          onMoveUp={() => {
+                            void handleMoveProject(groupProjects, idx, -1);
+                          }}
+                          onMoveDown={() => {
+                            void handleMoveProject(groupProjects, idx, 1);
+                          }}
+                        />
+                      ))
+                    : (
+                        <Text
+                          style={{
+                            paddingLeft: 36,
+                            paddingVertical: 4,
+                            color: theme.colors.foregroundMuted,
+                            fontSize: 11,
+                          }}
+                        >
+                          No projects assigned
+                        </Text>
+                      )
+                  : null}
+              </View>
+            );
+          })}
+
+          {ungroupedProjects.length > 0 ? (
+            <View style={{ marginTop: groups.length > 0 ? 10 : 0 }}>
+              {groups.length > 0 ? (
+                <View
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingBottom: 2,
+                    borderTopWidth: 1,
+                    borderTopColor: theme.colors.border,
+                    paddingTop: 8,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: theme.colors.foregroundMuted,
+                      fontSize: 12,
+                      fontWeight: "600",
+                      letterSpacing: 0.3,
+                    }}
+                  >
+                    UNGROUPED
+                  </Text>
+                </View>
+              ) : null}
+
+              {ungroupedProjects.map((merged, idx) => (
+                <ProjectSection
+                  key={merged.key}
+                  projectRef={merged.primaryRef}
+                  displayName={merged.displayName}
+                  hostCount={merged.hostCount}
+                  hostLabels={hostLabels}
+                  hostStyles={hostStyles}
+                  showHost={showHost}
+                  activeWorkspaceKey={activeWorkspaceKey}
+                  workspaces={workspacesByProject.get(merged.key) ?? []}
+                  groups={groups}
+                  assignedGroupId={undefined}
+                  collapsed={Boolean(collapsed[merged.key])}
+                  assigning={assigningProjectKey === merged.key}
+                  canMoveUp={idx > 0}
+                  canMoveDown={idx < ungroupedProjects.length - 1}
+                  indent={12}
+                  navigation={navigation}
+                  theme={theme}
+                  onToggleCollapse={() => {
+                    void handleToggleCollapse(merged.key);
+                  }}
+                  onToggleAssign={() =>
+                    setAssigningProjectKey((prev) =>
+                      prev === merged.key ? null : merged.key,
+                    )
+                  }
+                  onAssign={(groupId) => {
+                    void handleAssignProject(merged.key, groupId);
+                  }}
+                  onMoveUp={() => {
+                    void handleMoveProject(ungroupedProjects, idx, -1);
+                  }}
+                  onMoveDown={() => {
+                    void handleMoveProject(ungroupedProjects, idx, 1);
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {orphanWorkspaces.length > 0 ? (
+            <View style={{ marginTop: 10 }}>
               <Text
                 style={{
+                  paddingHorizontal: 12,
+                  paddingBottom: 2,
                   color: theme.colors.foregroundMuted,
                   fontSize: 12,
                   fontWeight: "600",
                   letterSpacing: 0.3,
                 }}
               >
-                UNGROUPED
+                OTHER
               </Text>
+              {orphanWorkspaces.map((wsRef) => (
+                <WorkspaceRow
+                  key={wsRef.key}
+                  reference={wsRef}
+                  hostLabel={hostLabels.get(wsRef.hostId)}
+                  hostStyle={hostStyles[wsRef.hostId]}
+                  showHost={showHost}
+                  active={activeWorkspaceKey === wsRef.key}
+                  indent={12}
+                  navigation={navigation}
+                  theme={theme}
+                />
+              ))}
             </View>
           ) : null}
-
-          {ungroupedProjects.map((merged, idx) => (
-            <ProjectSection
-              key={merged.key}
-              projectRef={merged.primaryRef}
-              displayName={merged.displayName}
-              hostCount={merged.hostCount}
-              hostLabels={hostLabels}
-              hostStyles={hostStyles}
-              showHost={showHost}
-              activeWorkspaceKey={activeWorkspaceKey}
-              workspaces={workspacesByProject.get(merged.key) ?? []}
-              groups={groups}
-              assignedGroupId={undefined}
-              collapsed={Boolean(collapsed[merged.key])}
-              assigning={assigningProjectKey === merged.key}
-              canMoveUp={idx > 0}
-              canMoveDown={idx < ungroupedProjects.length - 1}
-              indent={12}
-              navigation={navigation}
-              theme={theme}
-              onToggleCollapse={() => {
-                void handleToggleCollapse(merged.key);
-              }}
-              onToggleAssign={() =>
-                setAssigningProjectKey((prev) =>
-                  prev === merged.key ? null : merged.key,
-                )
-              }
-              onAssign={(groupId) => {
-                void handleAssignProject(merged.key, groupId);
-              }}
-              onMoveUp={() => {
-                void handleMoveProject(ungroupedProjects, idx, -1);
-              }}
-              onMoveDown={() => {
-                void handleMoveProject(ungroupedProjects, idx, 1);
-              }}
-            />
-          ))}
-        </View>
-      ) : null}
-
-      {orphanWorkspaces.length > 0 ? (
-        <View style={{ marginTop: 10 }}>
-          <Text
-            style={{
-              paddingHorizontal: 12,
-              paddingBottom: 2,
-              color: theme.colors.foregroundMuted,
-              fontSize: 12,
-              fontWeight: "600",
-              letterSpacing: 0.3,
-            }}
-          >
-            OTHER
-          </Text>
-          {orphanWorkspaces.map((wsRef) => (
-            <WorkspaceRow
-              key={wsRef.key}
-              reference={wsRef}
-              hostLabel={hostLabels.get(wsRef.hostId)}
-              hostStyle={hostStyles[wsRef.hostId]}
-              showHost={showHost}
-              active={activeWorkspaceKey === wsRef.key}
-              indent={12}
-              navigation={navigation}
-              theme={theme}
-            />
-          ))}
-        </View>
-      ) : null}
+        </>
+      )}
     </ScrollView>
   );
 }

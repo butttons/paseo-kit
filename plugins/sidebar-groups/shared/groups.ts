@@ -18,12 +18,17 @@ export const hostStyleSchema = z.object({
 
 export type HostStyle = z.infer<typeof hostStyleSchema>;
 
+export const sidebarViewModeSchema = z.enum(["projects", "status"]);
+
+export type SidebarViewMode = z.infer<typeof sidebarViewModeSchema>;
+
 export const groupsSettingsSchema = z.object({
   groups: z.array(groupSchema).default([]),
   assignments: z.record(z.string(), z.string()).default({}),
   collapsed: z.record(z.string(), z.boolean()).default({}),
   hosts: z.record(z.string(), hostStyleSchema).default({}),
   projectOrder: z.array(z.string()).default([]),
+  viewMode: sidebarViewModeSchema.default("projects"),
 });
 
 export type GroupsSettings = z.infer<typeof groupsSettingsSchema>;
